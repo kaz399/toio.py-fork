@@ -96,6 +96,10 @@ from .notification_handler_info import NotificationHandlerInfo, NotificationHand
 CubeInitializer: TypeAlias = Union[CubeInterface, CubeInfo]
 
 
+class CubeNotFoundError(RuntimeError):
+    """Raised when no toio Core Cube is available to connect to."""
+
+
 class ToioCoreCube(CubeInterface):
     """
     Access to toio Core Cube
@@ -251,7 +255,12 @@ class ToioCoreCube(CubeInterface):
                     self.name = device_list[0].name
 
     async def connect(self) -> bool:
-        assert self.interface is not None
+        """Connect to the cube. Raise CubeNotFoundError if no interface is available."""
+        if self.interface is None:
+            raise CubeNotFoundError(
+                "No toio Core Cube is available. "
+                "Scan for a cube or provide an interface."
+            )
         self.api = ToioCoreCubeLowLevelAPI(interface=self.interface, root_device=self)
         connect_result = await self.interface.connect()
         while not self.interface.is_connect():
@@ -285,36 +294,42 @@ class ToioCoreCube(CubeInterface):
         return connect_result
 
     async def disconnect(self) -> bool:
-        assert self.interface is not None
+        """Disconnect from the cube. Return False if no interface is available."""
+        if self.interface is None:
+            return False
         return await self.interface.disconnect()
 
+    def _require_interface(self) -> CubeInterface:
+        if self.interface is None:
+            raise RuntimeError("Scan for a cube or provide an interface first.")
+        return self.interface
+
     async def read(self, char_uuid: UUID) -> GattReadData:
-        assert self.interface is not None
-        return await self.interface.read(char_uuid)
+        return await self._require_interface().read(char_uuid)
 
     async def write(self, char_uuid: UUID, data: GattWriteData, response: bool = False):
-        assert self.interface is not None
-        return await self.interface.write(char_uuid, data, response)
+        return await self._require_interface().write(char_uuid, data, response)
 
     async def register_notification_handler(
         self, char_uuid: UUID, notification_handler: GattNotificationHandler
     ) -> bool:
-        assert self.interface is not None
-        return await self.interface.register_notification_handler(
+        return await self._require_interface().register_notification_handler(
             char_uuid, notification_handler
         )
 
     async def unregister_notification_handler(self, char_uuid: UUID) -> bool:
-        assert self.interface is not None
-        return await self.interface.unregister_notification_handler(char_uuid)
+        return await self._require_interface().unregister_notification_handler(
+            char_uuid
+        )
 
     def is_connect(self) -> bool:
-        assert self.interface is not None
-        return self.interface.is_connect()
+        """Return whether the cube is connected, or False without an interface."""
+        return self.interface is not None and self.interface.is_connect()
 
 
 __all__: Tuple[str, ...] = (
     "CubeInitializer",
+    "CubeNotFoundError",
     "ToioCoreCube",
     "NotificationHandlerInfo",
     "NotificationHandlerTypes",

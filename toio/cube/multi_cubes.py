@@ -153,8 +153,6 @@ class MultipleToioCoreCubes:
         return self._cubes[n]
 
     def _assign_cubes(self):
-        assert self._cubes is not None
-        assert not isinstance(self._cubes, int)
         if self._names is not None:
             for name, cube in zip(self._names, self._cubes):
                 self._cube_dict[name] = cube
@@ -173,7 +171,7 @@ class MultipleToioCoreCubes:
                 self._cube_num, *self._scanner_args, **self._scanner_kwargs
             )
             self._cubes = ToioCoreCube.create_cubes(device_list)
-            self._scanning_required = False
+            self._scanning_required = self._cube_num > 0 and not self._cubes
 
     async def _wait_and_exec(self, wait: float, func: Awaitable):
         await asyncio.sleep(wait)
@@ -185,7 +183,13 @@ class MultipleToioCoreCubes:
 
         cubes are connected at MultipleToioCoreCubes.OPERATION_INTERVAL
         second interval.
+
+        Raises CubeNotFoundError if cubes were requested and none are available.
         """
+        from ..cube import CubeNotFoundError
+
+        if self._cube_num is not None and self._cube_num > 0 and not self._cubes:
+            raise CubeNotFoundError("No toio Core Cubes are available. Scan first.")
         self._assign_cubes()
 
         connect_list = []

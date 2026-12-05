@@ -11,7 +11,7 @@ from .coordinate_systems import (
     ToioRelativeCoordinateSystem,
     VisualProgrammingCoordinateSystem,
 )
-from .cube import ToioCoreCube
+from .cube import CubeNotFoundError, ToioCoreCube
 from .cube.api import ToioCoreCubeLowLevelAPI
 from .cube.api.battery import Battery, BatteryInformation, BatteryResponseType
 from .cube.api.button import Button, ButtonInformation, ButtonResponseType, ButtonState
@@ -90,6 +90,7 @@ __all__ = [
     "ToioRelativeCoordinateSystem",
     "VisualProgrammingCoordinateSystem",
     # .cube
+    "CubeNotFoundError",
     "ToioCoreCube",
     # .cube.multi_cubes
     "MultipleToioCoreCubes",

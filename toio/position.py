@@ -123,6 +123,8 @@ class CubeLocation:
         """
         Obtains the point where a line passing through two points
         intersects the coordinate axis in the first quadrant.
+
+        Raises ValueError if no such point can be found when clipping a target.
         """
         x = target.point.x
         y = target.point.y
@@ -130,16 +132,20 @@ class CubeLocation:
 
         # Find the point that intersects the y-axis
         if x < 0:
+            if diff.x == 0:
+                raise ValueError("No boundary point in the first quadrant")
             x = 0
             y = round(self.point.y - ((diff.y / diff.x) * self.point.x))
 
         # If 'y' is not in the first quadrant, find the point that intersects the x-axis
         if y < 0:
+            if diff.y == 0:
+                raise ValueError("No boundary point in the first quadrant")
             x = round(self.point.x - ((diff.x / diff.y) * self.point.y))
             y = 0
 
-        assert x >= 0
-        assert y >= 0
+        if x < 0:
+            raise ValueError("No boundary point in the first quadrant")
         return CubeLocation(point=Point(x=x, y=y), angle=target.angle)
 
     def flatten(self):

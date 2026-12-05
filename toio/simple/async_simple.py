@@ -86,6 +86,8 @@ class AsyncSimpleCube:
     """
     Access to toio core cube by easier method
     Functions that like blocks in visual programming
+
+    Commands that communicate with the cube raise RuntimeError if it is not connected.
     """
 
     DEFAULT_ROTATION_OPTION: ClassVar[RotationOption] = RotationOption.AbsoluteOptimal
@@ -175,6 +177,7 @@ class AsyncSimpleCube:
         self._motion: Optional[MotionDetectionData] = None
         self._cube_angle: Optional[PostureAngleEulerData] = None
         self._magnet: Optional[MagneticSensorData] = None
+        self._button: Optional[ButtonInformation] = None
 
     async def _scan(self) -> None:
         if self._cube is None:
@@ -184,7 +187,7 @@ class AsyncSimpleCube:
 
     async def _setup(self) -> None:
         assert self._cube is not None
-        self._button: Optional[ButtonInformation] = await self._cube.api.button.read()
+        self._button = await self._cube.api.button.read()
         await self._set_sensor_configurations()
         await self._request_initial_information()
 
@@ -254,7 +257,8 @@ class AsyncSimpleCube:
         await asyncio.sleep(0)
 
     async def disconnect(self) -> None:
-        assert self._cube is not None
+        if self._cube is None:
+            return
         self.logger.debug("disconnecting")
         if self._cube.is_connect():
             await self._cube.disconnect()
@@ -272,33 +276,32 @@ class AsyncSimpleCube:
         id_info = IdInformation.is_my_data(payload)
         self.logger.debug(id_info)
         if isinstance(id_info, PositionId):
-            self._native_location = id_info.center
             for mat in ToioMat.mats:
-                if self._native_location.point in mat:
-                    if mat != self._mat:
-                        self.logger.debug(str(mat))
-                        self._mat = mat
-                        self._location = RelativeCubeLocation.new()
-                        coordinate_system = self._coordinate_system_class(
-                            origin=mat.center()
-                        )
-                        self._location.change_coordinate_system(coordinate_system)
-                    else:
-                        assert self._location is not None
-                    self._location.from_absolute_location(self._native_location)
-                    break
-            assert self._location is not None
-            self._on_position_id = True
+                if id_info.center.point not in mat:
+                    continue
+                if mat != self._mat or self._location is None:
+                    self.logger.debug(str(mat))
+                    coordinate_system = self._coordinate_system_class(
+                        origin=mat.center()
+                    )
+                    self._location = RelativeCubeLocation.new()
+                    self._location.change_coordinate_system(coordinate_system)
+                    self._mat = mat
+                self._location.from_absolute_location(id_info.center)
+                self._native_location = id_info.center
+                self._on_position_id = True
+                return
+
+        if isinstance(id_info, (PositionId, PositionIdMissed)):
+            self._location = None
+            self._mat = None
+            self._native_location = None
+            self._on_position_id = False
         elif isinstance(id_info, StandardId):
             coordinate_system = self._coordinate_system_class()
             id_info.angle = coordinate_system.from_native_angle(id_info.angle)
             self._standard_id = id_info
             self._on_standard_id = True
-        elif isinstance(id_info, PositionIdMissed):
-            self._location = None
-            self._mat = None
-            self._native_location = None
-            self._on_position_id = False
         elif isinstance(id_info, StandardIdMissed):
             self._standard_id = None
             self._on_standard_id = False
@@ -333,13 +336,19 @@ class AsyncSimpleCube:
         if isinstance(button_info, ButtonInformation):
             self._button = button_info
 
+    def _require_connected_cube(self) -> ToioCoreCube:
+        cube = self._cube
+        if cube is None or not hasattr(cube, "api") or not cube.is_connect():
+            raise RuntimeError("Call connect() before operating the cube.")
+        return cube
+
     async def move(
         self, speed: int, duration: float, wait_to_complete: bool = True
     ) -> None:
-        assert self._cube is not None
+        cube = self._require_connected_cube()
         duration = max(duration, 0)
         duration_ms = int(duration * 1000)
-        await self._cube.api.motor.motor_control(speed, speed, duration_ms)
+        await cube.api.motor.motor_control(speed, speed, duration_ms)
         if wait_to_complete:
             await self.sleep(duration)
 
@@ -349,10 +358,10 @@ class AsyncSimpleCube:
         """
         speed: (negative value: anticlockwise)
         """
-        assert self._cube is not None
+        cube = self._require_connected_cube()
         duration = max(duration, 0)
         duration_ms = int(duration * 1000)
-        await self._cube.api.motor.motor_control(speed, -speed, duration_ms)
+        await cube.api.motor.motor_control(speed, -speed, duration_ms)
         if wait_to_complete:
             await self.sleep(duration)
 
@@ -363,10 +372,10 @@ class AsyncSimpleCube:
         duration: float,
         wait_to_complete: bool = True,
     ) -> None:
-        assert self._cube is not None
+        cube = self._require_connected_cube()
         duration = max(duration, 0)
         duration_ms = int(duration * 1000)
-        await self._cube.api.motor.motor_control(left_speed, right_speed, duration_ms)
+        await cube.api.motor.motor_control(left_speed, right_speed, duration_ms)
         if wait_to_complete:
             await self.sleep(duration)
 
@@ -378,8 +387,8 @@ class AsyncSimpleCube:
         Returns:
             None:
         """
-        assert self._cube is not None
-        await self._cube.api.motor.motor_control(0, 0)
+        cube = self._require_connected_cube()
+        await cube.api.motor.motor_control(0, 0)
 
     async def move_steps(self, direction: Direction, speed: int, step: int) -> bool:
         if not self._on_position_id:
@@ -417,10 +426,10 @@ class AsyncSimpleCube:
         return step * self.DEFAULT_ONE_STEP
 
     async def _move_to_target(self, speed: Speed, target: TargetPosition) -> float:
-        assert self._cube is not None
+        cube = self._require_connected_cube()
         self._arrived = False
         executed_time = time.time()
-        await self._cube.api.motor.motor_control_target(
+        await cube.api.motor.motor_control_target(
             timeout=self.DEFAULT_TIMEOUT,
             movement_type=self.DEFAULT_MOVEMENT_TYPE,
             speed=speed,
@@ -606,12 +615,11 @@ class AsyncSimpleCube:
         return current_item.value
 
     async def get_cube_name(self) -> Optional[str]:
-        assert self._cube is not None
-        return self._cube.name
+        return self._cube.name if self._cube is not None else None
 
     async def get_battery_level(self) -> Optional[int]:
-        assert self._cube is not None
-        battery_info = await self._cube.api.battery.read()
+        cube = self._require_connected_cube()
+        battery_info = await cube.api.battery.read()
         if battery_info is not None:
             return battery_info.battery_level
         else:
@@ -635,16 +643,16 @@ class AsyncSimpleCube:
             return self._button.state
 
     async def turn_on_cube_lamp(self, r: int, g: int, b: int, duration: float) -> None:
-        assert self._cube is not None
+        cube = self._require_connected_cube()
         duration = max(duration, 0)
         indicator_param = IndicatorParam(
             duration_ms=0,
             color=Color(r=r, g=g, b=b),
         )
-        await self._cube.api.indicator.turn_on(indicator_param)
+        await cube.api.indicator.turn_on(indicator_param)
         if duration > 0:
             await self.sleep(duration)
-            await self._cube.api.indicator.turn_off_all()
+            await cube.api.indicator.turn_off_all()
 
     async def turn_on_smooth_flashing(
         self, r: int, g: int, b: int, repeat: int, cycle: float
@@ -661,20 +669,18 @@ class AsyncSimpleCube:
         Returns:
             None:
         """
-        assert self._cube is not None
+        cube = self._require_connected_cube()
         cycle_ms = int(cycle * 1000)
-        await self._cube.api.indicator.smooth_flash(
-            repeat, cycle_ms, Color(r=r, g=g, b=b)
-        )
+        await cube.api.indicator.smooth_flash(repeat, cycle_ms, Color(r=r, g=g, b=b))
 
     async def turn_off_cube_lamp(self) -> None:
-        assert self._cube is not None
-        await self._cube.api.indicator.turn_off_all()
+        cube = self._require_connected_cube()
+        await cube.api.indicator.turn_off_all()
 
     async def play_sound(
         self, note: int, duration: float, wait_to_complete: bool = True
     ) -> bool:
-        assert self._cube is not None
+        cube = self._require_connected_cube()
         duration_ms = clip(int(duration * 1000), 1, 2550)
         try:
             note_name = Note(note)
@@ -688,7 +694,7 @@ class AsyncSimpleCube:
                 volume=255,
             )
         ]
-        await self._cube.api.sound.play_midi(
+        await cube.api.sound.play_midi(
             repeat=1,
             midi_notes=midi_notes,
         )
@@ -697,8 +703,8 @@ class AsyncSimpleCube:
         return True
 
     async def stop_sound(self) -> None:
-        assert self._cube is not None
-        await self._cube.api.sound.stop()
+        cube = self._require_connected_cube()
+        await cube.api.sound.stop()
 
     async def is_magnet_in_contact(self) -> Optional[int]:
         if self._magnet is None:
@@ -715,8 +721,8 @@ class AsyncSimpleCube:
         Returns:
             None:
         """
-        assert self._cube is not None
-        await self._cube.api.configuration.request_remote_power_off(time_s)
+        cube = self._require_connected_cube()
+        await cube.api.configuration.request_remote_power_off(time_s)
 
     async def set_speaker_mute(self, mute: SpeakerMute) -> None:
         """set_speaker_mute.
@@ -727,8 +733,8 @@ class AsyncSimpleCube:
         Returns:
             None:
         """
-        assert self._cube is not None
-        await self._cube.api.configuration.set_speaker_mute(mute)
+        cube = self._require_connected_cube()
+        await cube.api.configuration.set_speaker_mute(mute)
 
     async def reset_configuration(self) -> None:
         """reset_configuration.
@@ -736,5 +742,5 @@ class AsyncSimpleCube:
         Returns:
             None:
         """
-        assert self._cube is not None
-        await self._cube.api.configuration.reset_configuration()
+        cube = self._require_connected_cube()
+        await cube.api.configuration.reset_configuration()

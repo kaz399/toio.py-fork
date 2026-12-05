@@ -162,6 +162,11 @@ if __name__ == "__main__":
     asyncio.run(scan_and_connect())
 ```
 
+If no cube is found, `ToioCoreCube.connect()` raises `CubeNotFoundError`.
+Import it from `toio` and catch it around the `async with` block.
+`MultipleToioCoreCubes.connect()` raises the same exception when a scan
+requests one or more cubes and finds none.
+
 ### Scan and connect using Scanner class
 
 Use `BLEScanner.scan()`.

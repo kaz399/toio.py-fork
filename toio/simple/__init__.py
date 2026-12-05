@@ -267,33 +267,32 @@ class SimpleCube_v1_0:
         id_info = IdInformation.is_my_data(payload)
         logger.debug(id_info)
         if isinstance(id_info, PositionId):
-            self._native_location = id_info.center
             for mat in ToioMat.mats:
-                if self._native_location.point in mat:
-                    if mat != self._mat:
-                        logger.debug(str(mat))
-                        self._mat = mat
-                        self._location = RelativeCubeLocation.new()
-                        coordinate_system = self._coordinate_system_class(
-                            origin=mat.center()
-                        )
-                        self._location.change_coordinate_system(coordinate_system)
-                    else:
-                        assert self._location is not None
-                    self._location.from_absolute_location(self._native_location)
-                    break
-            assert self._location is not None
-            self._on_position_id = True
+                if id_info.center.point not in mat:
+                    continue
+                if mat != self._mat or self._location is None:
+                    logger.debug(str(mat))
+                    coordinate_system = self._coordinate_system_class(
+                        origin=mat.center()
+                    )
+                    self._location = RelativeCubeLocation.new()
+                    self._location.change_coordinate_system(coordinate_system)
+                    self._mat = mat
+                self._location.from_absolute_location(id_info.center)
+                self._native_location = id_info.center
+                self._on_position_id = True
+                return
+
+        if isinstance(id_info, (PositionId, PositionIdMissed)):
+            self._location = None
+            self._mat = None
+            self._native_location = None
+            self._on_position_id = False
         elif isinstance(id_info, StandardId):
             coordinate_system = self._coordinate_system_class()
             id_info.angle = coordinate_system.from_native_angle(id_info.angle)
             self._standard_id = id_info
             self._on_standard_id = True
-        elif isinstance(id_info, PositionIdMissed):
-            self._location = None
-            self._mat = None
-            self._native_location = None
-            self._on_position_id = False
         elif isinstance(id_info, StandardIdMissed):
             self._standard_id = None
             self._on_standard_id = False

@@ -14,7 +14,8 @@ from typing import Any
 
 
 def clip(x: Any, min_val: Any, max_val: Any):
-    assert min_val < max_val
+    if not min_val < max_val:
+        raise ValueError("min_val must be less than max_val")
     if x < min_val:
         return min_val
     elif max_val < x:
